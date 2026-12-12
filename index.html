@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.rbxcdn.com; connect-src 'none'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" />
+  <title>SERVER REROLLER</title>
+  <link rel="stylesheet" href="src/styles/style.css" />
+</head>
+<body>
+  <!-- 文言は日本語で書き、英語は data-en（title は data-en-title）に置く。renderer.js が切り替える -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><span></span></div>
+      <div>
+        <h1>SERVER <em>REROLLER</em></h1>
+        <div class="brand-sub">Roblox public server finder</div>
+      </div>
+      <span class="version" id="app-version">v-</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="main" role="tab">MAIN</button>
+      <button class="tab" data-view="servers" role="tab">SERVERS</button>
+      <button class="tab" data-view="history" role="tab">HISTORY</button>
+    </nav>
+    <button class="btn-ghost settings-btn" data-view="settings" id="btn-settings" title="設定" data-en-title="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5ZM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
+      SETTINGS
+    </button>
+  </header>
+
+  <main>
+    <!-- ================= MAIN ================= -->
+    <section class="view active" id="view-main">
+      <div class="main-grid">
+        <div class="col-left">
+          <div class="panel game-card">
+            <div class="panel-title">TARGET GAME</div>
+            <div class="game-row">
+              <img id="game-icon" class="game-icon" src="src/assets/icons/game-placeholder.svg" alt="" />
+              <div class="game-meta">
+                <div class="game-name" id="game-name">Steal An Egg</div>
+                <div class="mono dim">Place ID: <span id="game-place">107778070777162</span></div>
+                <div class="mono dim small" id="game-playing"></div>
+                <button class="link-btn" id="btn-open-game" data-en="Open game page ↗">ゲームページを開く ↗</button>
+                <button class="link-btn" id="btn-change-game" data-en="Change game">ゲームを変更</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">SEARCH CONDITIONS</div>
+            <ul class="cond-list">
+              <li><span data-en="Min players">最小人数</span><b id="cond-min">1</b></li>
+              <li><span data-en="Max players">最大人数</span><b id="cond-max">3</b></li>
+              <li><span data-en="Target">対象</span><b data-en="Public servers only">公開サーバーのみ</b></li>
+              <li><span data-en="Closure risk">閉鎖リスク</span><b id="cond-risk">-</b></li>
+              <li><span data-en="Auto-join">自動移動</span><b id="cond-auto">ON</b></li>
+              <li><span data-en="Interval">検索間隔</span><b id="cond-interval">-</b></li>
+            </ul>
+            <p class="note" data-en="Servers are judged by their player count before joining, fewest players first. Servers stuck on “queue”, “Unknown Status” or “server unavailable” loading screens are dropped within seconds and excluded, and the next server is joined right away.">入室前の人数で判定し、人数の少ないサーバーから優先して入室します。「あなたの順番」「Unknown Status」「サーバーが利用できません」で止まったサーバーは数秒で見切って除外し、すぐ次のサーバーへ移動します。</p>
+          </div>
+        </div>
+
+        <div class="col-center">
+          <div class="panel status-panel">
+            <div class="panel-title">STATUS</div>
+            <div class="status-line">
+              <span class="status-dot" id="status-dot"></span>
+              <span class="status-label" id="status-label">-</span>
+            </div>
+            <div class="status-message" id="status-message"></div>
+            <div class="stage-track" id="stage-track" hidden>
+              <div class="stage" data-stage="launch" data-en="Launch">起動</div>
+              <div class="stage" data-stage="loading" data-en="Loading">読み込み画面</div>
+              <div class="stage" data-stage="join" data-en="Joining">参加処理</div>
+              <div class="stage" data-stage="connected" data-en="Connected">通信確立</div>
+              <div class="stage" data-stage="loaded" data-en="In game">ゲーム受信</div>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat"><div class="stat-value" id="st-scanned">0</div><div class="stat-label" data-en="Servers scanned">検索したサーバー</div></div>
+              <div class="stat"><div class="stat-value" id="st-candidates">0</div><div class="stat-label" data-en="Candidates">発見した候補</div></div>
+              <div class="stat ok"><div class="stat-value" id="st-success">0</div><div class="stat-label" data-en="Joined">入室成功</div></div>
+              <div class="stat ng"><div class="stat-value" id="st-fail">0</div><div class="stat-label" data-en="Failed">接続失敗</div></div>
+              <div class="stat warn"><div class="stat-value" id="st-excluded">0</div><div class="stat-label" data-en="Excluded">除外中</div></div>
+            </div>
+            <div class="totals dim small" id="st-totals"></div>
+
+            <div class="controls">
+              <button class="btn-primary" id="btn-start">START REROLL</button>
+              <button class="btn-danger" id="btn-stop" disabled>STOP</button>
+              <button class="btn-secondary" id="btn-rescan" data-en="Search">再検索</button>
+            </div>
+
+            <div class="confirm-panel" id="confirm-panel" hidden>
+              <div class="confirm-title" data-en="Verifying join">接続確認中</div>
+              <p data-en="The join could not be confirmed from the Roblox log. Check the Roblox window. If it is stuck on “Unknown Status” or shows an error, choose “Couldn't join” to exclude that server and move to the next candidate.">Robloxのログで入室を確認できませんでした。Robloxの画面を確認してください。「Unknown Status」のまま進まない・エラーが出た場合は「入れなかった」を選ぶと、そのサーバーを除外して次の候補へ進みます。</p>
+              <div class="confirm-actions">
+                <button class="btn-primary" id="btn-confirm-ok" data-en="I'm in the game">ゲームに入れた</button>
+                <button class="btn-danger" id="btn-confirm-ng" data-en="Couldn't join (exclude &amp; next)">入れなかった（除外して次へ）</button>
+              </div>
+            </div>
+
+            <div class="success-panel" id="success-panel" hidden>
+              <div class="success-title" data-en="Joined">入室成功</div>
+              <p id="success-text"></p>
+              <p class="dim small" data-en="If you are not actually in the game (e.g. “Unknown Status”), report it with the button below. The server is excluded and the next candidate is searched automatically.">実際には「Unknown Status」等でゲームに入れていない場合は、下のボタンで報告してください。除外して次の候補を自動で探します。</p>
+              <button class="btn-secondary" id="btn-report-fail" data-en="Not in game (report &amp; next)">入れていない（失敗を報告して次へ）</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-right panel log-panel">
+          <div class="panel-title">
+            LOG
+            <select id="log-filter" class="mini-select" title="ログの絞り込み" data-en-title="Filter log">
+              <option value="" data-en="All">すべて</option>
+              <option value="scan" data-en="Fetch">サーバー取得</option>
+              <option value="players" data-en="Players">人数判定</option>
+              <option value="select" data-en="Select">サーバー選択</option>
+              <option value="connect" data-en="Connect">接続開始</option>
+              <option value="verify" data-en="Verify">接続確認</option>
+              <option value="success" data-en="Joined">接続成功</option>
+              <option value="fail" data-en="Failed">接続失敗</option>
+              <option value="rescan" data-en="Re-search">再検索</option>
+              <option value="system" data-en="System">システム</option>
+              <option value="error" data-en="Error">エラー</option>
+            </select>
+            <button class="link-btn" id="btn-clear-log" data-en="Clear">クリア</button>
+          </div>
+          <ol class="log-list" id="log-list"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SERVERS ================= -->
+    <section class="view" id="view-servers">
+      <div class="panel">
+        <div class="toolbar">
+          <div class="panel-title inline">SERVER LIST</div>
+          <label><span data-en="Sort">並べ替え</span>
+            <select id="sort-select">
+              <option value="players-asc" data-en="Fewest players">人数の少ない順</option>
+              <option value="players-desc" data-en="Most players">人数の多い順</option>
+              <option value="risk-asc" data-en="Lowest closure risk">閉鎖リスクの低い順</option>
+              <option value="risk-desc" data-en="Highest closure risk">閉鎖リスクの高い順</option>
+              <option value="checked-desc" data-en="Recently checked">最終確認が新しい順</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="only-range" /> <span data-en="Only within player range">条件内（人数）のみ</span></label>
+          <span class="dim small" id="server-count">0</span>
+          <span class="spacer"></span>
+          <span class="dim small" data-en="Closure risk is an estimate based on observation history">閉鎖リスクは観測履歴に基づく推定値です</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="server-table">
+            <thead>
+              <tr>
+                <th data-en="Server ID">サーバーID</th><th data-en="Players">人数</th><th data-en="Max">最大</th><th data-en="Closure risk">閉鎖リスク</th><th data-en="Status">接続状態</th><th data-en="Last checked">最終確認</th><th>Ping</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="server-tbody"></tbody>
+          </table>
+          <div class="empty" id="server-empty" data-en="No server list yet. Press “Search” or START REROLL.">まだサーバー一覧を取得していません。「再検索」または START REROLL を押してください。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HISTORY ================= -->
+    <section class="view" id="view-history">
+      <div class="history-grid">
+        <div class="panel">
+          <div class="panel-title" data-en="STATISTICS (all time, saved)">STATISTICS（累計・保存済み）</div>
+          <div class="stats-grid wide" id="hist-stats"></div>
+          <div class="toolbar">
+            <span class="spacer"></span>
+            <button class="btn-ghost" id="btn-open-data" data-en="Open data folder">データフォルダを開く</button>
+            <button class="btn-danger small" id="btn-clear-history" data-en="Clear all history">履歴をすべて削除</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title" data-en="EXCLUDED SERVERS">EXCLUDED SERVERS（除外リスト）</div>
+          <p class="note" data-en="Servers judged closed or unjoinable. When the exclusion expires, a server goes back to the candidates at the next search if it is still in the public list and not high risk (re-evaluation).">閉鎖・接続不能と判断したサーバー。除外期限が切れると、次回検索時に公開一覧に残っていて高リスクでなければ候補へ戻ります（再評価）。</p>
+          <div class="table-wrap short">
+            <table class="data-table">
+              <thead><tr><th data-en="Server ID">サーバーID</th><th data-en="Excluded at">除外日時</th><th data-en="Reason">理由</th><th data-en="Join error">接続エラー</th><th data-en="Retries">再試行</th><th data-en="Fails">失敗</th><th data-en="State">状態</th><th data-en="Expires">期限</th><th></th></tr></thead>
+              <tbody id="excl-tbody"></tbody>
+            </table>
+            <div class="empty" id="excl-empty" data-en="No excluded servers.">除外中のサーバーはありません。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title" data-en="CONNECTION HISTORY">CONNECTION HISTORY（サーバー別の接続履歴）</div>
+          <div class="table-wrap short">
+            <table class="data-table">
+              <thead><tr><th data-en="Time">日時</th><th data-en="Server ID">サーバーID</th><th data-en="Before">入室前</th><th data-en="After">入室後</th><th data-en="Result">結果</th><th data-en="Method">判定方法</th><th data-en="Details">詳細</th></tr></thead>
+              <tbody id="attempt-tbody"></tbody>
+            </table>
+            <div class="empty" id="attempt-empty" data-en="No connection history yet.">接続履歴はまだありません。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title" data-en="ERRORS (join / API)">ERRORS（接続エラー・APIエラー）</div>
+          <div class="table-wrap short">
+            <table class="data-table">
+              <thead><tr><th data-en="Time">日時</th><th data-en="Type">種別</th><th data-en="Server ID">サーバーID</th><th data-en="Message">内容</th></tr></thead>
+              <tbody id="error-tbody"></tbody>
+            </table>
+            <div class="empty" id="error-empty" data-en="No errors.">エラーはありません。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section class="view" id="view-settings">
+      <form class="panel settings-form" id="settings-form" novalidate>
+        <div class="panel-title">SETTINGS</div>
+        <div class="form-grid">
+          <label><span>言語 / Language</span>
+            <select name="language">
+              <option value="auto" data-en="Auto (Windows language)">自動（Windowsの言語）</option>
+              <option value="ja">日本語</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label><span data-en="On startup">起動時の動作</span>
+            <select name="startupAction">
+              <option value="none" data-en="Do nothing">何もしない</option>
+              <option value="scan" data-en="Fetch the server list">サーバー一覧を取得する</option>
+              <option value="reroll" data-en="Run START REROLL">START REROLL を自動実行</option>
+            </select>
+          </label>
+          <label class="full"><span data-en="Target game URL (any Roblox game)">対象ゲームURL（どのRobloxゲームでも可）</span>
+            <input type="text" name="gameUrl" spellcheck="false" />
+            <small data-en="Paste the Roblox game page URL (e.g. https://www.roblox.com/games/107778070777162/Steal-An-Egg) or just the Place ID.">Roblox のゲームページのURL（例: https://www.roblox.com/games/107778070777162/Steal-An-Egg）か、Place ID の数字だけを貼り付けてください。</small>
+          </label>
+          <label><span data-en="Min players (before joining)">最小人数（入室前）</span><input type="number" name="minPlayers" min="1" max="100" step="1" /></label>
+          <label><span data-en="Max players (before joining)">最大人数（入室前）</span><input type="number" name="maxPlayers" min="1" max="100" step="1" /></label>
+          <label><span data-en="API request interval (ms)">API検索間隔（ミリ秒）</span><input type="number" name="pageIntervalMs" min="1500" max="60000" step="500" /><small data-en="Minimum wait between page requests (recommended 5000). Roblox rate-limit headers (currently 3 per 60 s) are also followed automatically.">ページ取得ごとの最小待機（推奨5000）。Robloxの制限ヘッダー（現在60秒あたり3回）にも自動で従います</small></label>
+          <label><span data-en="Max pages per search">検索ページ数の上限</span><input type="number" name="maxPages" min="1" max="20" step="1" /><small data-en="1 page = up to 100 servers. Fetched fewest-players first; stops automatically once counts exceed the max.">1ページ＝最大100サーバー。人数の少ない順に取得し、上限人数を超えたら自動で打ち切ります</small></label>
+          <label><span data-en="Closure risk preference">閉鎖リスクの優先設定</span>
+            <select name="riskPreference">
+              <option value="balanced" data-en="Balanced (players + risk)">バランス（人数＋リスク）</option>
+              <option value="players" data-en="Fewest players first">人数を最優先</option>
+              <option value="risk" data-en="Lowest risk first">低リスクを最優先</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" name="excludeHighRisk" /> <span data-en="Skip high-risk servers">高リスクのサーバーを候補から外す</span></label>
+          <label class="check"><input type="checkbox" name="autoJoin" /> <span data-en="Auto-join (open Roblox automatically when a candidate is found)">自動移動（候補が見つかったら自動でRobloxを開く）</span></label>
+          <label class="check"><input type="checkbox" name="saveLogs" /> <span data-en="Save logs to file">ログをファイルに保存する</span></label>
+          <label><span data-en="Join timeout (sec)">接続確認のタイムアウト（秒）</span><input type="number" name="joinTimeoutSec" min="15" max="300" step="1" /><small data-en="If you are not in the game within this time, the join counts as failed (stuck on loading) and the server is excluded.">この時間内にゲームへ入れなければ接続失敗（読み込み画面で停止）として除外</small></label>
+          <label><span data-en="Loading-screen stall detection (sec)">読み込み画面の停止判定（秒）</span><input type="number" name="queueDetectSec" min="3" max="60" step="1" /><small data-en="If the “queue”, “Unknown Status” or “server unavailable” loading screen lasts this long, switch to another server immediately (default 5).">「あなたの順番」「Unknown Status」「サーバーが予期せず利用できなくなりました」の読み込み画面がこの秒数続いたら、すぐ別のサーバーへ切り替え（初期値5秒）</small></label>
+          <label><span data-en="Max join attempts">最大接続試行回数</span><input type="number" name="maxJoinAttempts" min="1" max="50" step="1" /></label>
+          <label><span data-en="Base exclusion time (min)">除外リストの基本除外時間（分）</span><input type="number" name="exclusionMinutes" min="5" max="1440" step="1" /><small data-en="Doubles on repeated failures. At least 6 hours for closed servers. Re-evaluated after it expires.">失敗が続くと倍増。閉鎖系は最低6時間。期限後に再評価</small></label>
+          <label><span data-en="Wait before re-search when no candidates (sec)">候補なし時の再検索待機（秒）</span><input type="number" name="retryWaitSec" min="10" max="600" step="1" /></label>
+          <label><span data-en="Max re-searches when no candidates">候補なし時の最大再検索回数</span><input type="number" name="maxScanRounds" min="1" max="20" step="1" /></label>
+        </div>
+        <ul class="form-errors" id="form-errors" hidden></ul>
+        <div class="toolbar">
+          <span class="spacer"></span>
+          <button type="button" class="btn-ghost" id="btn-reset-settings" data-en="Reset to defaults">初期値に戻す</button>
+          <button type="submit" class="btn-primary small" data-en="Save">保存</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div class="toast-container" id="toasts" aria-live="polite"></div>
+  <script src="src/scripts/renderer.js"></script>
+</body>
+</html>
