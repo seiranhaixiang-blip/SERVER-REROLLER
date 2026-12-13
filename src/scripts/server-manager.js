@@ -482,17 +482,17 @@ class RerollController {
     }
 
     if (res.status === 'success') {
-      const after = await this._verifyAfterJoin(sv, signal);
+      const after = await this._verifyAfterJoin(sv, signal, snapshot);
       this.history.recordAttempt({ serverId: sv.id, placeId: s.placeId, playingBefore: sv.playing, playingAfter: after.playing, result: 'success', method: 'log', detail: res.detail });
       this.risk.recordConnection(sv.id, { result: 'success', playingBefore: sv.playing, playingAfter: after.playing });
       this.state.session.success += 1;
       this.connStates.set(sv.id, L('入室成功', 'Joined'));
       this.log('接続成功', L(`${shortId(sv.id)} に入室しました（${res.detail}）`, `Joined ${shortId(sv.id)} (${res.detail})`));
       if (after.note) this.log('人数判定', after.note, after.warn ? 'warn' : 'info');
-      const crowded = s.rerollIfCrowded && (after.likelyCrowded || (after.others != null && after.others >= s.crowdedThreshold));
+      const crowded = s.rerollIfCrowded && (after.likelyCrowded || (after.total != null && after.total >= s.crowdedThreshold));
       if (crowded && autoReroll) {
-        const why = after.others != null
-          ? L(`自分以外のプレイヤーが約${after.others}人（${s.crowdedThreshold}人以上）`, `about ${after.others} other players (${s.crowdedThreshold}+)`)
+        const why = after.total != null
+          ? L(`自分を含めて${after.total}人（${s.crowdedThreshold}人以上）`, `${after.total} players including you (${s.crowdedThreshold}+)`)
           : L('一覧の少人数帯から消えた（満員・人数増加の可能性）', 'gone from the low-population part of the list (likely full or busier)');
         this.exclusions.exclude(sv.id, { placeId: s.placeId, reason: 'crowded', error: why });
         this.history.recordExclusion();
@@ -599,9 +599,21 @@ class RerollController {
    * 入室後の人数を公開サーバー一覧で確認する（一覧の値は数十秒遅れることがあるため推定値）。
    * 戻り値 others: 自分以外のプレイヤー数（推定） / likelyCrowded: 少人数帯から消えた
    */
-  async _verifyAfterJoin(sv, signal) {
+  async _verifyAfterJoin(sv, signal, snapshot = null) {
     const s = this.settings.get();
-    const need = s.crowdedThreshold + 1; // 自分を含めた人数
+    const need = s.crowdedThreshold; // 自分を含めた人数
+    // 1) Robloxのログから実際にサーバー内にいるプレイヤーを数える（対応ゲームのみ・最も正確）
+    if (typeof this.connection.countPlayers === 'function') {
+      try {
+        const r = await this.connection.countPlayers({ jobId: sv.id, snapshot, windowMs: s.afterJoinCheckSec * 1000, maxWaitMs: s.afterJoinCheckSec * 1000 + 25000, signal });
+        if (r && r.supported) {
+          return { playing: r.count, total: r.count, source: 'log', note: L(`入室後の人数（Robloxログで検出）: 自分を含めて${r.count}人`, `Players after joining (detected in Roblox log): ${r.count} including you`), warn: r.count >= need };
+        }
+      } catch (err) {
+        if (isAbort(err)) throw err;
+      }
+    }
+    // 2) ログで数えられないゲームは公開サーバー一覧で確認（数十秒遅れることがある推定値）
     try {
       await sleep(s.afterJoinCheckSec * 1000, signal);
       let cursor = null;
@@ -627,23 +639,23 @@ class RerollController {
 
       if (!found) {
         if (covered) {
-          return { playing: null, others: null, likelyCrowded: true, warn: true, note: L(`入室後の人数: 一覧の${need}人以下の範囲に見つかりません（満員・人数増加の可能性）`, `Players after joining: not found among servers with ${need} or fewer players (likely full or busier)`) };
+          return { playing: null, total: null, likelyCrowded: true, warn: true, note: L(`入室後の人数: 一覧の${need}人以下の範囲に見つかりません（満員・人数増加の可能性）`, `Players after joining: not found among servers with ${need} or fewer players (likely full or busier)`) };
         }
-        return { playing: null, others: null, note: L('入室後の人数: 一覧で確認できませんでした（反映遅延の可能性）', 'Players after joining: not found in the list (it may be delayed)') };
+        return { playing: null, total: null, note: L('入室後の人数: 一覧で確認できませんでした（反映遅延の可能性）', 'Players after joining: not found in the list (it may be delayed)') };
       }
-      // 一覧に自分が反映済みなら1人引く（入室前より増えていれば反映済みとみなす）
-      const others = found.playing >= sv.playing + 1 ? found.playing - 1 : found.playing;
+      // 一覧に自分がまだ反映されていなければ1人足す
+      const total = Math.max(found.playing, sv.playing + 1);
       let warn = false;
-      let note = L(`入室後の人数（一覧上・推定）: ${found.playing}人（自分以外 約${others}人）`, `Players after joining (list value, estimate): ${found.playing} (about ${others} others)`);
+      let note = L(`入室後の人数（一覧上・推定）: 自分を含めて約${total}人`, `Players after joining (list value, estimate): about ${total} including you`);
       if (found.playing > sv.playing + 1) {
         warn = true;
         this.risk.recordMismatch(sv.id);
         note += L(' ※入室前の人数から想定以上に増えました', ' * more than expected since before joining');
       }
-      return { playing: found.playing, others, note, warn };
+      return { playing: found.playing, total, note, warn };
     } catch (err) {
       if (isAbort(err)) throw err;
-      return { playing: null, others: null, note: L(`入室後の人数確認に失敗: ${err.message}`, `Failed to check players after joining: ${err.message}`), warn: true };
+      return { playing: null, total: null, note: L(`入室後の人数確認に失敗: ${err.message}`, `Failed to check players after joining: ${err.message}`), warn: true };
     }
   }
 }

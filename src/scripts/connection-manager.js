@@ -34,6 +34,12 @@ const RE_JOIN_FAILURE = [
   { re: /join(?:ing)? game failed|GameJoinFail|JoinFailure|Unable to join/i, reason: 'rejected' },
 ];
 
+// 入室後のプレイヤー検出（ゲームが出力するログに頼るため、対応ゲームのみ）
+//   Steal An Egg: "PlacedEggRenderer: ... for owner <userId>" がサーバー内の各プレイヤーについて出力される
+const RE_PLAYER_OWNER = /for owner (\d{3,20})\b/;
+const RE_SELF_USERID = /\buserid:(\d{3,20})/i;
+const RE_LOG_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/;
+
 const STABILIZE_MS = 8000;
 const QUEUE_DETECT_MS = 5000;
 const LAUNCH_GRACE_MS = 25000;
@@ -119,6 +125,43 @@ class ConnectionManager {
     const snap = new Map();
     for (const f of this._listPlayerLogs()) snap.set(f.file, f.size);
     return snap;
+  }
+
+  /**
+   * 入室したサーバーのプレイヤー数をRobloxのログから数える。
+   * 検出開始から windowMs 経過したログが書かれるまで最大 maxWaitMs 待つ。
+   */
+  async countPlayers({ jobId, snapshot, windowMs = 5000, maxWaitMs = 30000, signal }) {
+    const start = Date.now();
+    let last = null;
+    for (;;) {
+      let text = '';
+      for (const f of this._listPlayerLogs()) {
+        const from = snapshot && snapshot.has(f.file) ? snapshot.get(f.file) : 0;
+        if (!(snapshot && snapshot.has(f.file)) && f.mtime < start - 10 * 60 * 1000) continue;
+        if (f.size <= from) continue;
+        try {
+          const fd = fs.openSync(f.file, 'r');
+          try {
+            const len = Math.min(f.size - from, 8 * 1024 * 1024);
+            const buf = Buffer.alloc(len);
+            fs.readSync(fd, buf, 0, len, f.size - len);
+            text += buf.toString('utf8') + '\n';
+          } finally {
+            fs.closeSync(fd);
+          }
+        } catch {
+          // 書き込み中のロック等
+        }
+      }
+      last = countPlayersInLog(text, jobId, windowMs);
+      if (last.supported && last.complete) return last;
+      const waited = Date.now() - start;
+      // ログ行がないゲームは、入室から windowMs + 余裕を見ても出なければ「数えられない」とする
+      if (!last.supported && waited >= windowMs + 10000) return last;
+      if (waited >= maxWaitMs) return last;
+      await sleep(this.pollMs, signal);
+    }
   }
 
   async launch(placeId, jobId) {
@@ -288,4 +331,40 @@ class ConnectionManager {
   }
 }
 
-module.exports = { ConnectionManager, defaultLogsDir, RE_JOIN, RE_CONNECTED, RE_LOADED, RE_DISCONNECT };
+/**
+ * ログのテキストから、指定サーバーに入ってからのプレイヤー数を数える（純粋関数・テスト用に分離）。
+ * 最初にプレイヤーが検出された時刻から windowMs の間に出たユーザーIDを数える。
+ * 戻り値 null = 対応するログ行がない（このゲームでは数えられない）
+ */
+function countPlayersInLog(text, jobId, windowMs) {
+  const lines = text.split(/\r?\n/);
+  let i = lines.length - 1;
+  const needle = `joining game '${String(jobId).toLowerCase()}'`;
+  for (; i >= 0; i -= 1) if (lines[i].toLowerCase().includes(needle)) break;
+  if (i < 0) return { joined: false };
+  let self = null;
+  let firstAt = null;
+  let lastAt = null;
+  const ids = new Set();
+  for (let k = i; k < lines.length; k += 1) {
+    const line = lines[k];
+    if (k > i && RE_JOIN.test(line)) break; // 次のサーバーへ移動した
+    const tm = line.match(RE_LOG_TIME);
+    const t = tm ? Date.parse(tm[1]) : null;
+    if (t != null) lastAt = t;
+    if (!self) {
+      const sm = line.match(RE_SELF_USERID);
+      if (sm) self = sm[1];
+    }
+    const om = line.match(RE_PLAYER_OWNER);
+    if (om && t != null) {
+      if (firstAt == null) firstAt = t;
+      if (t - firstAt <= windowMs) ids.add(om[1]);
+    }
+  }
+  if (firstAt == null) return { joined: true, supported: false, lastAt };
+  if (self) ids.add(self); // 自分（卵をまだ置いていなくても数に入れる）
+  return { joined: true, supported: true, count: ids.size, ids: [...ids], self, firstAt, windowEnd: firstAt + windowMs, complete: lastAt != null && lastAt >= firstAt + windowMs };
+}
+
+module.exports = { countPlayersInLog, ConnectionManager, defaultLogsDir, RE_JOIN, RE_CONNECTED, RE_LOADED, RE_DISCONNECT };

@@ -7,7 +7,7 @@ const { L } = require('./i18n');
 const DEFAULT_GAME_URL = 'https://www.roblox.com/games/107778070777162/Steal-An-Egg';
 
 const DEFAULTS = Object.freeze({
-  schema: 2,
+  schema: 3,
   gameUrl: DEFAULT_GAME_URL,
   placeId: '107778070777162',
   universeId: '10563114921',
@@ -28,8 +28,8 @@ const DEFAULTS = Object.freeze({
   exclusionMinutes: 30, // 接続不能サーバーの基本除外時間（失敗が続くと倍増）
   language: 'auto', // auto | ja | en
   rerollIfCrowded: true, // 入室後に人数を確認し、多ければ自動でもう一度リセマラする
-  crowdedThreshold: 3, // 入室後の「自分以外のプレイヤー数」がこの人数以上なら再リセマラ
-  afterJoinCheckSec: 15, // 入室してから人数を確認するまでの待ち時間（一覧への反映待ち）
+  crowdedThreshold: 3, // 入室後のプレイヤー数（自分を含む）がこの人数以上なら再リセマラ
+  afterJoinCheckSec: 5, // 入室してから何秒間に見えたプレイヤーを数えるか
   queueDetectSec: 5, // 読み込み画面（あなたの順番 / Unknown Status / サーバー利用不可）で止まったと判定するまでの秒数
 });
 
@@ -43,8 +43,8 @@ const INT_LIMITS = Object.freeze({
   retryWaitSec: [10, 600, ['候補なし時の再検索待機(秒)', 'Wait before re-search (sec)']],
   maxScanRounds: [1, 20, ['候補なし時の最大再検索回数', 'Max re-searches with no candidates']],
   exclusionMinutes: [5, 1440, ['除外リストの基本除外時間(分)', 'Base exclusion time (min)']],
-  crowdedThreshold: [1, 100, ['再リセマラする人数', 'Re-roll if players at least']],
-  afterJoinCheckSec: [5, 120, ['入室後の人数確認までの秒数', 'Wait before checking players (sec)']],
+  crowdedThreshold: [2, 100, ['再リセマラする人数', 'Re-roll if players at least']],
+  afterJoinCheckSec: [3, 60, ['入室後に人数を数える秒数', 'Seconds to count players after joining']],
   queueDetectSec: [3, 60, ['読み込み画面の停止判定(秒)', 'Loading-screen stall detection (sec)']],
 });
 
@@ -131,6 +131,8 @@ class SettingsManager {
       if (loaded.pageIntervalMs === 3000) settings.pageIntervalMs = DEFAULTS.pageIntervalMs;
       if (loaded.maxPages === 5) settings.maxPages = DEFAULTS.maxPages;
     }
+    // v1.0.2（schema 2）の人数確認の初期値（15秒・自分以外で判定）を新しい初期値へ移行
+    if (loaded && (loaded.schema || 1) < 3 && loaded.afterJoinCheckSec === 15) settings.afterJoinCheckSec = DEFAULTS.afterJoinCheckSec;
     settings.schema = DEFAULTS.schema;
     this.settings = settings;
     this._safeSave(onWarn);

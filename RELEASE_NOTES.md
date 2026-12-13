@@ -3,11 +3,11 @@
 Find and join **low-population public servers** of any Roblox game.
 Roblox のどのゲームでも、**人数の少ない公開サーバー** を自動で探して入室するアプリです。
 
-### What's new in v1.0.2 / 更新内容
+### What's new in v1.0.3 / 更新内容
 
-- **Auto re-roll when the server is busy.** After joining, the app checks the player count in the public server list; if there are 3 or more other players (configurable in SETTINGS), it automatically re-rolls to another server.
-  **入室後の人数チェック。** 入室後に公開サーバー一覧で人数を確認し、自分以外が3人以上（SETTINGSで変更可）なら自動でもう一度リセマラします。
-- Includes v1.0.1: fewer "queue" servers and auto-update. / v1.0.1 の順番待ち対策・自動更新を含みます。
+- **Fix: busy-server re-roll did not trigger.** Players are now counted directly from the Roblox log during the first 5 seconds after entering (Steal An Egg). If there are 3 or more players including you, the app re-rolls automatically. Other games fall back to the public server list.
+  **修正：人数が多くても再リセマラされなかった問題。** 入室後5秒間に見えたプレイヤーをRobloxのログから直接数え（卵を盗む対応）、自分を含めて3人以上なら自動でもう一度リセマラします。他のゲームは公開サーバー一覧で確認します。
+- Includes v1.0.1–1.0.2: fewer queue servers, auto-update. / v1.0.1〜1.0.2 の内容を含みます。
 
 ### Download / ダウンロード
 

@@ -346,7 +346,7 @@ function makeController({ pages, monitorResults, settings = {} }) {
     emit: (type, payload) => events.push({ type, payload }),
     confirmWaitMs: 20,
   });
-  return { controller, launched, events, getPageCalls: () => pageCalls };
+  return { controller, launched, events, connection, getPageCalls: () => pageCalls };
 }
 
 test('REROLL: 1人サーバー優先・失敗したサーバーは除外し次の候補で成功', async () => {
@@ -356,7 +356,7 @@ test('REROLL: 1人サーバー優先・失敗したサーバーは除外し次�
     { id: uuid(1), playing: 1, maxPlayers: 7 },
     { id: uuid(3), playing: 3, maxPlayers: 7 },
   ];
-  const { controller, launched } = makeController({
+  const { controller, launched } = makeController({ settings: { rerollIfCrowded: false },
     pages: servers,
     monitorResults: [
       { status: 'failed', reason: 'loading-timeout', detail: 'Unknown Status で停止', evidence: [] },
@@ -421,8 +421,8 @@ test('REROLL: 入室後の人数が設定以上なら自動でもう一度リセ
   const { controller, launched } = makeController({
     pages: (n) => {
       if (n <= 1) return [{ id: A, playing: 1, maxPlayers: 7 }, { id: B, playing: 1, maxPlayers: 7 }];
-      if (n === 2) return [{ id: B, playing: 1, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // A: 自分+3人
-      return [{ id: B, playing: 2, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // B: 自分+1人
+      if (n === 2) return [{ id: B, playing: 1, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // A: 4人
+      return [{ id: B, playing: 2, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // B: 自分を含め2人
     },
     monitorResults: [ok, ok],
   });
@@ -447,6 +447,43 @@ test('REROLL: 再リセマラOFFなら人数が多くても留まる', async () 
   assert.strictEqual(controller.state.status, 'success');
 });
 
+test('入室後の人数: Robloxログ（PlacedEggRenderer の owner）から自分を含めて数える', () => {
+  const { countPlayersInLog } = require('../src/scripts/connection-manager');
+  const job = '332218d6-e770-4e63-a0d4-55ad4dcccd9a';
+  const log = [
+    "2026-12-13T04:20:11.743Z,1,0,6 [FLog::Output] ! Joining game '" + job + "' place 107778070777162 at 1.2.3.4",
+    '2026-12-13T04:20:11.743Z,1,0,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:1, userid:9911341165, x',
+    '2026-12-13T04:20:18.445Z,1,0,6,Info [FLog::CreatorOutput] PlacedEggRenderer: [Debug] Rendered placed egg a for owner 7468983138 ',
+    '2026-12-13T04:20:19.122Z,1,0,6,Info [FLog::CreatorOutput] PlacedEggRenderer: [Debug] Rendered placed egg b for owner 11667757478 ',
+    '2026-12-13T04:20:20.849Z,1,0,6,Info [FLog::CreatorOutput] PlacedEggRenderer: [Debug] Rendered placed egg c for owner 11995441992 ',
+    '2026-12-13T04:20:21.008Z,1,0,6,Info [FLog::CreatorOutput] PlacedEggRenderer: [Debug] Rendered placed egg d for owner 11995441992 ',
+    '2026-12-13T04:20:40.000Z,1,0,6,Info [FLog::CreatorOutput] PlacedEggRenderer: [Debug] Rendered placed egg e for owner 1234567890 ',
+  ].join('\n');
+  const r = countPlayersInLog(log, job, 5000);
+  assert.strictEqual(r.supported, true);
+  assert.strictEqual(r.count, 4, '他3人＋自分（5秒以降に見えた人は数えない）');
+  assert.strictEqual(r.complete, true);
+  const none = countPlayersInLog("x\n2026-12-13T04:20:11.743Z ! Joining game '" + job + "' place 1 at 1", job, 5000);
+  assert.strictEqual(none.supported, false);
+});
+
+test('REROLL: ログで4人と検出したら自動でもう一度リセマラ（3人以上で再リセマラ）', async () => {
+  const A = uuid(1);
+  const B = uuid(2);
+  const ok = { status: 'success', reason: 'loaded', detail: 'ok', evidence: [] };
+  const { controller, launched, connection } = makeController({
+    pages: [{ id: A, playing: 1, maxPlayers: 7 }, { id: B, playing: 1, maxPlayers: 7 }],
+    monitorResults: [ok, ok],
+  });
+  const counts = { [A]: 4, [B]: 2 };
+  connection.countPlayers = async ({ jobId }) => ({ joined: true, supported: true, count: counts[jobId], complete: true });
+  controller.startReroll();
+  await controller.task;
+  assert.deepStrictEqual(launched, [A, B]);
+  assert.strictEqual(controller.exclusions.get(A).reason, 'crowded');
+  assert.strictEqual(controller.state.lastJoined.serverId, B);
+});
+
 test('REROLL: 閉鎖・接続不能サーバーには再接続しない（最大試行で停止）', async () => {
   const servers = [{ id: uuid(1), playing: 1, maxPlayers: 7 }, { id: uuid(2), playing: 1, maxPlayers: 7 }];
   const { controller, launched } = makeController({ pages: servers, monitorResults: [], settings: { maxJoinAttempts: 5, maxScanRounds: 2 } });
@@ -457,7 +494,7 @@ test('REROLL: 閉鎖・接続不能サーバーには再接続しない（最大
 });
 
 test('REROLL: ログで確認できない場合はユーザー確認待ち（自動で成功扱いしない）', async () => {
-  const { controller } = makeController({
+  const { controller } = makeController({ settings: { rerollIfCrowded: false },
     pages: [{ id: uuid(1), playing: 1, maxPlayers: 7 }, { id: uuid(2), playing: 2, maxPlayers: 7 }],
     monitorResults: [{ status: 'unknown', reason: 'no-logs', detail: 'no logs', evidence: [] }, { status: 'success', reason: 'loaded', detail: 'ok', evidence: [] }],
   });
