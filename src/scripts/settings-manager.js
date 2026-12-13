@@ -27,6 +27,9 @@ const DEFAULTS = Object.freeze({
   maxScanRounds: 5,
   exclusionMinutes: 30, // 接続不能サーバーの基本除外時間（失敗が続くと倍増）
   language: 'auto', // auto | ja | en
+  rerollIfCrowded: true, // 入室後に人数を確認し、多ければ自動でもう一度リセマラする
+  crowdedThreshold: 3, // 入室後の「自分以外のプレイヤー数」がこの人数以上なら再リセマラ
+  afterJoinCheckSec: 15, // 入室してから人数を確認するまでの待ち時間（一覧への反映待ち）
   queueDetectSec: 5, // 読み込み画面（あなたの順番 / Unknown Status / サーバー利用不可）で止まったと判定するまでの秒数
 });
 
@@ -40,6 +43,8 @@ const INT_LIMITS = Object.freeze({
   retryWaitSec: [10, 600, ['候補なし時の再検索待機(秒)', 'Wait before re-search (sec)']],
   maxScanRounds: [1, 20, ['候補なし時の最大再検索回数', 'Max re-searches with no candidates']],
   exclusionMinutes: [5, 1440, ['除外リストの基本除外時間(分)', 'Base exclusion time (min)']],
+  crowdedThreshold: [1, 100, ['再リセマラする人数', 'Re-roll if players at least']],
+  afterJoinCheckSec: [5, 120, ['入室後の人数確認までの秒数', 'Wait before checking players (sec)']],
   queueDetectSec: [3, 60, ['読み込み画面の停止判定(秒)', 'Loading-screen stall detection (sec)']],
 });
 
@@ -49,7 +54,7 @@ const ENUMS = Object.freeze({
   language: ['auto', 'ja', 'en'],
 });
 
-const BOOLS = ['autoJoin', 'excludeHighRisk', 'saveLogs'];
+const BOOLS = ['autoJoin', 'excludeHighRisk', 'saveLogs', 'rerollIfCrowded'];
 
 /** Roblox のゲームURL（または数字のみ）から Place ID を取り出す */
 function parsePlaceId(input) {

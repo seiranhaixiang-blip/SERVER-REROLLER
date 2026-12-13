@@ -1,7 +1,7 @@
 {
   "name": "server-reroller",
   "productName": "SERVER REROLLER",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Find and join low-population public servers of any Roblox game (Windows desktop app)",
   "main": "main.js",
   "author": "SERVER REROLLER",

@@ -314,6 +314,7 @@ function makeController({ pages, monitorResults, settings = {} }) {
   // テスト用に間隔を短縮（検証を通さず直接書き換え）
   sm.settings.pageIntervalMs = 20;
   sm.settings.retryWaitSec = 0.05;
+  sm.settings.afterJoinCheckSec = 0.02;
   let pageCalls = 0;
   const api = {
     fetchServerPage: async () => {
@@ -411,6 +412,39 @@ test('REROLL: 一覧に1回しか出ていない新規サーバーより、取�
   assert.ok(getPageCalls() >= 2, '確認のため取り直している');
   const c = controller.getCandidates();
   assert.ok(!c.some((x) => x.id === uuid(2)), '消えたサーバーは候補に入らない');
+});
+
+test('REROLL: 入室後の人数が設定以上なら自動でもう一度リセマラ', async () => {
+  const A = uuid(1);
+  const B = uuid(2);
+  const ok = { status: 'success', reason: 'loaded', detail: 'ok', evidence: [] };
+  const { controller, launched } = makeController({
+    pages: (n) => {
+      if (n <= 1) return [{ id: A, playing: 1, maxPlayers: 7 }, { id: B, playing: 1, maxPlayers: 7 }];
+      if (n === 2) return [{ id: B, playing: 1, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // A: 自分+3人
+      return [{ id: B, playing: 2, maxPlayers: 7 }, { id: A, playing: 4, maxPlayers: 7 }]; // B: 自分+1人
+    },
+    monitorResults: [ok, ok],
+  });
+  controller.startReroll();
+  await controller.task;
+  assert.deepStrictEqual(launched, [A, B]);
+  assert.strictEqual(controller.exclusions.get(A).reason, 'crowded');
+  assert.strictEqual(controller.state.status, 'success');
+  assert.strictEqual(controller.state.lastJoined.serverId, B);
+});
+
+test('REROLL: 再リセマラOFFなら人数が多くても留まる', async () => {
+  const ok = { status: 'success', reason: 'loaded', detail: 'ok', evidence: [] };
+  const { controller, launched } = makeController({
+    pages: (n) => [{ id: uuid(1), playing: n >= 2 ? 5 : 1, maxPlayers: 7 }, { id: uuid(2), playing: 1, maxPlayers: 7 }],
+    monitorResults: [ok],
+    settings: { rerollIfCrowded: false },
+  });
+  controller.startReroll();
+  await controller.task;
+  assert.strictEqual(launched.length, 1);
+  assert.strictEqual(controller.state.status, 'success');
 });
 
 test('REROLL: 閉鎖・接続不能サーバーには再接続しない（最大試行で停止）', async () => {

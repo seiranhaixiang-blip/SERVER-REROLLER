@@ -24,6 +24,7 @@ const REASON_LABEL = labelMap({
   disconnected: ['接続直後に切断', 'Disconnected right after joining'],
   'user-reported': ['ユーザーが失敗を報告', 'Reported as failed by user'],
   'launch-failed': ['Robloxの起動に失敗', 'Roblox failed to launch'],
+  crowded: ['入室後の人数が多い', 'Too many players after joining'],
 });
 
 /**
