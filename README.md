@@ -1,6 +1,10 @@
-# SERVER REROLLER
+<p align="center">
+  <img src="src/assets/icons/icon.png" width="128" height="128" alt="SERVER REROLLER icon" />
+</p>
 
-**English** | [日本語](#日本語)
+<h1 align="center">SERVER REROLLER</h1>
+
+<p align="center"><b>English</b> | <a href="#日本語">日本語</a></p>
 
 A Windows desktop app that finds **low-population public servers** of any Roblox game and joins them for you.
 Press **START REROLL** and it searches, joins, and moves on to the next server automatically if the join fails.
@@ -47,7 +51,7 @@ If Windows shows **"Windows protected your PC"**, click **More info → Run anyw
 
 ## 日本語
 
-[English](#server-reroller) | **日本語**
+[English](#readme) | **日本語**
 
 Roblox のどのゲームでも、**人数の少ない公開サーバー** を自動で探して入室する Windows 用アプリです。
 **START REROLL** を押すと、検索 → 入室 → 入れなかったら次のサーバー、を自動で繰り返します。
