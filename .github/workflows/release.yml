@@ -46,9 +46,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          # 自動更新が届くように、下書きではなく公開状態で作成する
+          draft: false
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: |
             release/SERVER-REROLLER-*-setup.exe
             release/SERVER-REROLLER-*-portable.exe
+            release/SERVER-REROLLER-*-setup.exe.blockmap
+            release/latest.yml

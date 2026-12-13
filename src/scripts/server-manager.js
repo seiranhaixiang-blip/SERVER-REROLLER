@@ -6,6 +6,12 @@ const { L, labelMap } = require('./i18n');
 
 const RISK_RANK = { low: 0, unknown: 1, medium: 2, high: 4 };
 const RISK_PENALTY = { low: 0, unknown: 0.5, medium: 1.5, high: 3 };
+// 一覧に1回しか出ていないサーバーは、作成直後・閉鎖直前などで「あなたの順番」待ちや
+// 入室不可になりやすい（実測: 1回のみ 約15% 成功 / 2回以上 約75% 成功）。
+// 2回以上の検索で残っていることを確認できたサーバーを優先する。
+const UNCONFIRMED_PENALTY = 1.5;
+const NO_HEALTH_PENALTY = 1; // fps/ping が報告されていない（サーバーの状態が不明）
+const CONFIRM_WAIT_MS = 10000; // 確認用の再取得までの待ち時間
 
 const STATUS_LABEL = labelMap({
   idle: ['待機中', 'Idle'],
@@ -53,8 +59,9 @@ const LOG_CAT_LABEL = labelMap({
  * 実行中フラグで重複実行を防止し、試行回数・再検索回数に上限を設けて無限ループを防ぐ。
  */
 class RerollController {
-  constructor({ settings, api, risk, history, exclusions, connection, emit }) {
+  constructor({ settings, api, risk, history, exclusions, connection, emit, confirmWaitMs = CONFIRM_WAIT_MS }) {
     this.settings = settings;
+    this.confirmWaitMs = confirmWaitMs;
     this.api = api;
     this.risk = risk;
     this.history = history;
@@ -150,14 +157,18 @@ class RerollController {
       if (this.exclusions.isExcluded(sv.id) || this.triedThisRun.has(sv.id)) continue;
       const risk = this.risk.assess(sv.id);
       if (s.excludeHighRisk && risk.level === 'high') continue;
-      list.push({ ...sv, risk });
+      const rec = this.risk.getRecord(sv.id);
+      const confirmed = !!rec && rec.seenCount >= 2;
+      const healthy = sv.fps != null && sv.ping != null;
+      const trust = (confirmed ? 0 : UNCONFIRMED_PENALTY) + (healthy ? 0 : NO_HEALTH_PENALTY);
+      list.push({ ...sv, risk, confirmed, healthy, trust });
     }
     const pref = s.riskPreference;
     list.sort((a, b) => {
       let d;
-      if (pref === 'players') d = a.playing - b.playing || RISK_RANK[a.risk.level] - RISK_RANK[b.risk.level];
-      else if (pref === 'risk') d = RISK_RANK[a.risk.level] - RISK_RANK[b.risk.level] || a.playing - b.playing;
-      else d = a.playing + RISK_PENALTY[a.risk.level] - (b.playing + RISK_PENALTY[b.risk.level]);
+      if (pref === 'players') d = a.playing - b.playing || a.trust - b.trust || RISK_RANK[a.risk.level] - RISK_RANK[b.risk.level];
+      else if (pref === 'risk') d = RISK_RANK[a.risk.level] + a.trust - (RISK_RANK[b.risk.level] + b.trust) || a.playing - b.playing;
+      else d = a.playing + RISK_PENALTY[a.risk.level] + a.trust - (b.playing + RISK_PENALTY[b.risk.level] + b.trust);
       if (d) return d;
       return (a.ping ?? 9999) - (b.ping ?? 9999);
     });
@@ -357,7 +368,11 @@ class RerollController {
       }
       let candidates = [];
       const fresh = this.state.lastScanAt && Date.now() - this.state.lastScanAt < 60000;
-      if (reuseNext && fresh) candidates = this.getCandidates();
+      if (reuseNext && fresh) {
+        // 次の候補が「一覧で残っていることを確認済み」のときだけ再検索を省く
+        const next = this.getCandidates();
+        if (next.length && next[0].confirmed) candidates = next;
+      }
       if (candidates.length) {
         this.log('再検索', L(`検索し直さずに次の候補へすぐ切り替えます（残り ${candidates.length}件）`, `Switching to the next candidate without re-searching (${candidates.length} left)`));
       } else {
@@ -366,6 +381,16 @@ class RerollController {
         const scan = await this._scan(signal);
         candidates = scan.candidates;
         this.log('人数判定', this._countSummary(scan.list, candidates));
+        if (candidates.length && !candidates[0].confirmed) {
+          // 1回しか見えていない候補は順番待ち・閉鎖済みのことが多い → 少し待って取り直し、残っているものを選ぶ
+          this.log('再検索', L(`候補がまだ一覧で1回しか確認できていないため、${this.confirmWaitMs / 1000}秒後に取り直して残っているサーバーを優先します（順番待ち・閉鎖済みサーバー対策）`, `Top candidates were seen only once; re-checking in ${this.confirmWaitMs / 1000}s and preferring servers that are still listed (avoids queues / closed servers)`));
+          this.setStatus('scanning', L('候補が生きているか確認中…', 'Checking that candidates are still alive…'));
+          await sleep(this.confirmWaitMs, signal);
+          const again = await this._scan(signal, { maxPages: 1, quiet: true });
+          candidates = again.candidates;
+          const ok = candidates.filter((c) => c.confirmed).length;
+          this.log('人数判定', L(`確認後の候補 ${candidates.length}件（うち一覧に残っていたもの ${ok}件）`, `${candidates.length} candidates after re-check (${ok} still listed)`));
+        }
       }
       reuseNext = false;
 
@@ -383,7 +408,7 @@ class RerollController {
       emptyRounds = 0;
 
       const pick = candidates[0];
-      this.log('サーバー選択', L(`${shortId(pick.id)} を選択（${pick.playing}/${pick.maxPlayers}人・閉鎖リスク: ${pick.risk.label}）`, `Selected ${shortId(pick.id)} (${pick.playing}/${pick.maxPlayers} players, closure risk: ${pick.risk.label})`));
+      this.log('サーバー選択', L(`${shortId(pick.id)} を選択（${pick.playing}/${pick.maxPlayers}人・閉鎖リスク: ${pick.risk.label}・${pick.confirmed ? '一覧で継続確認済み' : '新規（未確認）'}）`, `Selected ${shortId(pick.id)} (${pick.playing}/${pick.maxPlayers} players, closure risk: ${pick.risk.label}, ${pick.confirmed ? 'confirmed still listed' : 'new (unconfirmed)'})`));
 
       if (!s.autoJoin) {
         this.setStatus('ready', L(`候補: ${shortId(pick.id)}（${pick.playing}人）。自動移動OFFのため、サーバー一覧から手動で入室してください。`, `Candidate: ${shortId(pick.id)} (${pick.playing} players). Auto-join is OFF, so join it from the SERVERS list.`), {

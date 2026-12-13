@@ -343,6 +343,7 @@ function makeController({ pages, monitorResults, settings = {} }) {
     exclusions: new ExclusionManager(dir),
     connection,
     emit: (type, payload) => events.push({ type, payload }),
+    confirmWaitMs: 20,
   });
   return { controller, launched, events, getPageCalls: () => pageCalls };
 }
@@ -389,10 +390,27 @@ test('REROLL: 順番待ちで失敗したら検索し直さず即座に次のサ
   await controller.task;
   assert.strictEqual(launched.length, 3);
   assert.strictEqual(new Set(launched).size, 3, '同じサーバーに再接続しない');
-  // 最初の検索1回 + 入室後の人数確認1回のみ（失敗のたびに再検索しない）
-  assert.strictEqual(getPageCalls(), 2, `API呼び出し ${getPageCalls()}回`);
+  // 最初の検索1回 + 生存確認の取り直し1回 + 入室後の人数確認1回のみ（失敗のたびに再検索しない）
+  assert.strictEqual(getPageCalls(), 3, `API呼び出し ${getPageCalls()}回`);
   assert.strictEqual(controller.exclusions.get(launched[0]).reason, 'queue');
   assert.strictEqual(controller.state.status, 'success');
+});
+
+test('REROLL: 一覧に1回しか出ていない新規サーバーより、取り直しても残っていたサーバーを優先', async () => {
+  const keep = { id: uuid(1), playing: 1, maxPlayers: 7, fps: 60, ping: 100 };
+  const gone = { id: uuid(2), playing: 1, maxPlayers: 7, fps: 60, ping: 50 };
+  const fresh = { id: uuid(3), playing: 1, maxPlayers: 7, fps: 60, ping: 10 };
+  const { controller, launched, getPageCalls } = makeController({
+    // 1回目: keep と gone / 2回目以降: gone は消え、新規の fresh が出現
+    pages: (n) => (n === 0 ? [gone, keep] : [fresh, keep]),
+    monitorResults: [{ status: 'success', reason: 'loaded', detail: 'ok', evidence: [] }],
+  });
+  controller.startReroll();
+  await controller.task;
+  assert.deepStrictEqual(launched, [uuid(1)], '残っていたサーバーに入室（消えたサーバー・新規サーバーは後回し）');
+  assert.ok(getPageCalls() >= 2, '確認のため取り直している');
+  const c = controller.getCandidates();
+  assert.ok(!c.some((x) => x.id === uuid(2)), '消えたサーバーは候補に入らない');
 });
 
 test('REROLL: 閉鎖・接続不能サーバーには再接続しない（最大試行で停止）', async () => {

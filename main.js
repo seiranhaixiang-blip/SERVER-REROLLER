@@ -13,6 +13,7 @@ const { ConnectionManager } = require('./src/scripts/connection-manager');
 const { RerollController } = require('./src/scripts/server-manager');
 const { isUuid } = require('./src/scripts/utils');
 const i18n = require('./src/scripts/i18n');
+const { setupAutoUpdate } = require('./src/scripts/updater');
 
 const { L } = i18n;
 
@@ -286,6 +287,7 @@ app.whenReady().then(() => {
     const startup = services.settings.get().startupAction;
     if (!SMOKE && startup === 'scan') services.controller.rescan();
     if (!SMOKE && startup === 'reroll') services.controller.startReroll();
+    if (!SMOKE) setupAutoUpdate({ getWindow: () => win, log: (msg, level) => services.controller.log('システム', msg, level) });
     if (SMOKE) require('./tests/smoke').run({ win, services, dataDir: DATA_DIR, app }).catch((err) => {
       console.error('SMOKE FAILED', err);
       app.exit(1);

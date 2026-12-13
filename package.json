@@ -1,7 +1,7 @@
 {
   "name": "server-reroller",
   "productName": "SERVER REROLLER",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Find and join low-population public servers of any Roblox game (Windows desktop app)",
   "main": "main.js",
   "author": "SERVER REROLLER",
@@ -44,10 +44,20 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "SERVER-REROLLER-${version}-setup.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "seiranhaixiang-blip",
+        "repo": "SERVER-REROLLER"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
